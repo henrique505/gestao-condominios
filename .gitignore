@@ -1,0 +1,19 @@
+# Ambiente virtual
+venv/
+.venv/
+env/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+.env
+.streamlit/secrets.toml
+
+# editores e sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
