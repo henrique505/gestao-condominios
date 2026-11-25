@@ -29,30 +29,60 @@ DATA_MINIMA_INAUGURACAO = date(1900, 1, 1)
 
 # funcoes auxiliares
 def formatar_cnpj(cnpj_texto):
-    # formata 14 dígitos no padrão XX.XXX.XXX/XXXX-XX (18 caracteres).
+    # formata 14 dígitos no padrão XX.XXX.XXX/XXXX-XX (18 caracteres)
     digitos = val.somente_digitos(cnpj_texto)
     if len(digitos) != 14:
         return (cnpj_texto or "").strip()
     return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
 
+def cnpj_valido(cnpj_texto):
+    # valida o tamanho e os dois dígitos verificadores oficiais do CNPJ
+    digitos = val.somente_digitos(cnpj_texto)
+    if len(digitos) != 14 or digitos == digitos[0] * 14:
+        return False
+
+    pesos_primeiro = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    soma_1 = sum(int(digitos[i]) * pesos_primeiro[i] for i in range(12))
+    resto_1 = soma_1 % 11
+    digito_1 = 0 if resto_1 < 2 else 11 - resto_1
+    if digito_1 != int(digitos[12]):
+        return False
+
+    pesos_segundo = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    soma_2 = sum(int(digitos[i]) * pesos_segundo[i] for i in range(13))
+    resto_2 = soma_2 % 11
+    digito_2 = 0 if resto_2 < 2 else 11 - resto_2
+    return digito_2 == int(digitos[13])
 
 def validar_cnpj(cnpj_texto):
-    # verifica se o CNPJ informado possui exatamente 14 dígitos numéricos.
+    # retorna uma lista de erros caso o CNPJ esteja vazio ou matematicamente inválido
     digitos = val.somente_digitos(cnpj_texto)
     if not digitos:
         return ["Informe o CNPJ do condomínio."]
     if len(digitos) != 14:
         return ["O CNPJ deve conter exatamente 14 dígitos numéricos."]
+    if not cnpj_valido(digitos):
+        return ["CNPJ inválido (os dígitos verificadores não conferem)."]
     return []
 
+def validar_andar_no_bloco(andar_informado, max_andares_bloco, nome_bloco):
+    # garante que o andar do apartamento esteja dentro do limite físico do bloco (0 = Térreo até max_andares_bloco)
+    if andar_informado < 0:
+        return ["O andar do apartamento não pode ser negativo (use 0 para Térreo)."]
+    if max_andares_bloco is not None and andar_informado > max_andares_bloco:
+        return [
+            f"Andar inválido ({andar_informado}º): o '{nome_bloco}' possui apenas "
+            f"{max_andares_bloco} andar(es)."
+        ]
+    return []
 
 def mostrar_erros_validacao(lista_erros):
-    # exibe todos os erros de preenchimento antes de enviar ao banco.
+    # exibe todos os erros de preenchimento antes de enviar ao banco
     st.error("Corrija os seguintes campos antes de salvar:\n\n" + "\n".join(f"- {e}" for e in lista_erros))
 
 
 def tratar_erro_banco(erro):
-    # traduz exceções técnicas do postgreSQL pra mensagens claras ao usuário.
+    # traduz exceções técnicas do postgreSQL pra mensagens claras ao usuário
     if isinstance(erro, errors.UniqueViolation):
         st.error("Já existe um registro cadastrado com essa mesma chave identificadora (CNPJ ou Número de Apartamento no Bloco).")
     elif isinstance(erro, errors.ForeignKeyViolation):
@@ -68,7 +98,7 @@ def tratar_erro_banco(erro):
 
 
 def finalizar_operacao(mensagem_sucesso):
-    # guarda a mensagem de sucesso na sessão e recarrega a página limpa.
+    # guarda a mensagem de sucesso na sessão e recarrega a página limpa
     st.session_state["mensagem_sucesso_estrutura"] = mensagem_sucesso # fica guardada mesmo após a renderização
     st.rerun()
 
@@ -94,6 +124,9 @@ except psycopg2.Error as erro_conexao:
     st.error(f"Não foi possível conectar ao PostgreSQL: {erro_conexao}")
     st.stop()
 
+# Dicionário auxiliar para consultar rapidamente os dados de qualquer bloco pelo seu código
+# Estrutura de cada item em lista_blocos: (cod_bloco, idcondominio, nome_condominio, nome_bloco, qtd_andares, ano_construcao)
+blocos_por_codigo = {b[0]: b for b in lista_blocos}
 
 # metricas
 st.title("Estrutura Física dos Condomínios")
@@ -255,13 +288,16 @@ with aba_blocos:
                 btn_salvar_bloco = st.form_submit_button("Salvar Bloco", type="primary")
 
             if btn_salvar_bloco:
+                cnpj_sel = mapa_condominios[cond_rotulo]
                 erros = val.erros_texto(nome_bloco_input, "o nome do bloco", maximo=50)
+                if not erros and repo.existe_bloco_com_mesmo_nome(cnpj_sel, nome_bloco_input):
+                    erros.append(f"Já existe um bloco chamado '{nome_bloco_input.strip()}' neste condomínio.")
                 if erros:
                     mostrar_erros_validacao(erros)
                 else:
                     try:
                         repo.inserir_bloco(
-                            mapa_condominios[cond_rotulo],
+                            cnpj_sel,
                             nome_bloco_input.strip(),
                             int(andares_input),
                             int(ano_const_input),
@@ -295,14 +331,26 @@ with aba_blocos:
                 btn_atualizar_bloco = st.form_submit_button("Salvar Alterações", type="primary")
 
             if btn_atualizar_bloco:
+                cnpj_edit = mapa_condominios[cond_edit]
                 erros = val.erros_texto(nome_bloco_edit, "o nome do bloco", maximo=50)
+                if not erros and repo.existe_bloco_com_mesmo_nome(cnpj_edit, nome_bloco_edit,
+                                                                  ignorar_cod_bloco=cod_bloco_atual):
+                    erros.append(f"Já existe outro bloco chamado '{nome_bloco_edit.strip()}' neste condomínio.")
+
+                # proteção contra inconsistência: impede reduzir andares abaixo de apartamentos já existentes
+                maior_andar_existente = repo.obter_maior_andar_ocupado_no_bloco(cod_bloco_atual)
+                if int(andares_edit) < maior_andar_existente:
+                    erros.append(
+                        f"Não é possível reduzir para {int(andares_edit)} andar(es), pois já existe "
+                        f"apartamento cadastrado no {maior_andar_existente}º andar deste bloco."
+                    )
                 if erros:
                     mostrar_erros_validacao(erros)
                 else:
                     try:
                         repo.atualizar_bloco(
                             cod_bloco_atual,
-                            mapa_condominios[cond_edit],
+                            cnpj_edit,
                             nome_bloco_edit.strip(),
                             int(andares_edit),
                             int(ano_edit),
@@ -332,14 +380,17 @@ with aba_apartamentos:
 
     if lista_apartamentos:
         df_apartamentos = pd.DataFrame(
-            [(a[4], a[2], a[0], a[5], a[6], a[7], a[8]) for a in lista_apartamentos],
+            [(a[4], a[2] or f"Bloco {a[1]}", a[0], a[5], a[6], a[7], a[8]) for a in lista_apartamentos],
             columns=["Condomínio", "Bloco", "Nº Apartamento", "Andar", "Vagas", "Quartos", "Banheiros"],
         )
         st.dataframe(df_apartamentos, hide_index=True, use_container_width=True)
     else:
         st.info("Nenhum apartamento cadastrado ainda.")
 
-    mapa_blocos = {f"{b[2]} — {b[3]} (Cód. {b[0]})": b[0] for b in lista_blocos}
+    mapa_blocos = {
+        f"{b[2]} — {b[3] or f'Bloco {b[0]}'} (Máx. {b[4] or '?'} andares)": b[0]
+        for b in lista_blocos
+    }
 
     # cadastra apartamento
     with st.expander("Cadastrar novo apartamento", expanded=not lista_apartamentos):
@@ -347,46 +398,83 @@ with aba_apartamentos:
             st.warning("Cadastre primeiro um bloco na Aba 2 antes de criar apartamentos.")
         else:
             contador_apto = st.session_state.setdefault("cont_novo_apto", 0)
+
+            # o seletor do bloco fica FORA do st.form para que o limite máximo de andares
+            # seja atualizado dinamicamente na tela assim que o usuário trocar de bloco
+            bloco_escolhido = st.selectbox(
+                "Condomínio / Bloco *",
+                list(mapa_blocos),
+                key=f"apto_bloco_{contador_apto}",
+            )
+            cod_bloco_selecionado = mapa_blocos[bloco_escolhido]
+            info_bloco_selecionado = blocos_por_codigo[cod_bloco_selecionado]
+            nome_bloco_sel = info_bloco_selecionado[3] or f"Bloco {cod_bloco_selecionado}"
+            max_andares_bloco = info_bloco_selecionado[4] if info_bloco_selecionado[4] is not None else 200
+
             with st.form(f"form_novo_apto_{contador_apto}", border=False):
                 col_esq, col_dir = st.columns(2)
-                bloco_escolhido = col_esq.selectbox("Condomínio / Bloco *", list(mapa_blocos), key=f"apto_bloco_{contador_apto}")
-                num_apto_input = col_dir.number_input("Número do Apartamento *", min_value=1, max_value=99999, value=101, step=1, key=f"apto_num_{contador_apto}")
-                andar_apto_input = col_esq.number_input("Andar", min_value=0, max_value=200, value=1, step=1, key=f"apto_andar_{contador_apto}")
-                vagas_input = col_dir.number_input("Vagas de garagem", min_value=0, max_value=20, value=1, step=1, key=f"apto_vagas_{contador_apto}")
-                quartos_input = col_esq.number_input("Quantidade de quartos", min_value=0, max_value=20, value=2, step=1, key=f"apto_quartos_{contador_apto}")
-                banheiros_input = col_dir.number_input("Quantidade de banheiros", min_value=1, max_value=20, value=1, step=1, key=f"apto_banheiros_{contador_apto}")
+                num_apto_input = col_esq.number_input("Número do Apartamento *", min_value=1, max_value=99999, value=101, step=1, key=f"apto_num_{contador_apto}")
+                andar_apto_input = col_dir.number_input(
+                    f"Andar * (0 = Térreo, máx. {max_andares_bloco})",
+                    min_value=0,
+                    max_value=int(max_andares_bloco),
+                    value=min(1, int(max_andares_bloco)),
+                    step=1,
+                    key=f"apto_andar_{contador_apto}_{cod_bloco_selecionado}",
+                )
+                vagas_input = col_esq.number_input("Vagas de garagem", min_value=0, max_value=20, value=1, step=1, key=f"apto_vagas_{contador_apto}")
+                quartos_input = col_dir.number_input("Quantidade de quartos", min_value=0, max_value=20, value=2, step=1, key=f"apto_quartos_{contador_apto}")
+                banheiros_input = col_esq.number_input("Quantidade de banheiros", min_value=1, max_value=20, value=1, step=1, key=f"apto_banheiros_{contador_apto}")
 
                 btn_salvar_apto = st.form_submit_button("Salvar Apartamento", type="primary")
 
             if btn_salvar_apto:
-                try:
-                    repo.inserir_apartamento(
-                        int(num_apto_input),
-                        mapa_blocos[bloco_escolhido],
-                        int(andar_apto_input),
-                        int(vagas_input),
-                        int(quartos_input),
-                        int(banheiros_input),
-                    )
-                except psycopg2.Error as erro:
-                    tratar_erro_banco(erro)
+                erros = validar_andar_no_bloco(int(andar_apto_input), info_bloco_selecionado[4], nome_bloco_sel)
+                if erros:
+                    mostrar_erros_validacao(erros)
                 else:
-                    st.session_state["cont_novo_apto"] = contador_apto + 1
-                    finalizar_operacao("Apartamento cadastrado com sucesso!")
+                    try:
+                        repo.inserir_apartamento(
+                            int(num_apto_input),
+                            cod_bloco_selecionado,
+                            int(andar_apto_input),
+                            int(vagas_input),
+                            int(quartos_input),
+                            int(banheiros_input),
+                        )
+                    except psycopg2.Error as erro:
+                        tratar_erro_banco(erro)
+                    else:
+                        st.session_state["cont_novo_apto"] = contador_apto + 1
+                        finalizar_operacao("Apartamento cadastrado com sucesso!")
 
     # edita ou exclui apartamento
     if lista_apartamentos:
         with st.expander("Editar ou excluir apartamento"):
-            opcoes_aptos = {f"{a[4]} | {a[2]} | Apto {a[0]}": a for a in lista_apartamentos}
+            opcoes_aptos = {f"{a[4]} | {a[2] or f'Bloco {a[1]}'} | Apto {a[0]}": a for a in lista_apartamentos}
             apto_rotulo_sel = st.selectbox("Selecione o apartamento", list(opcoes_aptos), key="sel_edit_apto")
             apto_atual = opcoes_aptos[apto_rotulo_sel]
             num_apto_atual, cod_bloco_apto_atual = apto_atual[0], apto_atual[1]
 
-            st.caption(f"Editando Apartamento {num_apto_atual} ({apto_atual[2]} - {apto_atual[4]}). A chave primária não pode ser alterada.")
+            info_bloco_edit = blocos_por_codigo.get(cod_bloco_apto_atual)
+            nome_bloco_edit_apto = (info_bloco_edit[3] if info_bloco_edit else None) or f"Bloco {cod_bloco_apto_atual}"
+            max_andares_edit = info_bloco_edit[4] if (info_bloco_edit and info_bloco_edit[4] is not None) else 200
+
+            st.caption(
+                f"Editando Apartamento {num_apto_atual} ({nome_bloco_edit_apto} - {apto_atual[4]}). "
+                f"Limite do bloco: {max_andares_edit} andar(es)."
+            )
 
             with st.form(f"form_edit_apto_{num_apto_atual}_{cod_bloco_apto_atual}", border=False):
                 col_esq, col_dir = st.columns(2)
-                andar_edit = col_esq.number_input("Andar", min_value=0, max_value=200, value=int(apto_atual[5] or 0), step=1)
+                andar_inicial_edit = min(max(int(apto_atual[5] or 0), 0), int(max_andares_edit))
+                andar_edit = col_esq.number_input(
+                    f"Andar * (0 = Térreo, máx. {max_andares_edit})",
+                    min_value=0,
+                    max_value=int(max_andares_edit),
+                    value=andar_inicial_edit,
+                    step=1,
+                )
                 vagas_edit = col_dir.number_input("Vagas de garagem", min_value=0, max_value=20, value=int(apto_atual[6] or 0), step=1)
                 quartos_edit = col_esq.number_input("Quantidade de quartos", min_value=0, max_value=20, value=int(apto_atual[7] or 0), step=1)
                 banheiros_edit = col_dir.number_input("Quantidade de banheiros", min_value=1, max_value=20, value=int(apto_atual[8] or 1), step=1)
@@ -394,19 +482,24 @@ with aba_apartamentos:
                 btn_atualizar_apto = st.form_submit_button("Salvar Alterações", type="primary")
 
             if btn_atualizar_apto:
-                try:
-                    repo.atualizar_apartamento(
-                        num_apto_atual, cod_bloco_apto_atual,
-                        int(andar_edit), int(vagas_edit), int(quartos_edit), int(banheiros_edit),
-                    )
-                except psycopg2.Error as erro:
-                    tratar_erro_banco(erro)
+                limite_real = info_bloco_edit[4] if info_bloco_edit else None
+                erros = validar_andar_no_bloco(int(andar_edit), limite_real, nome_bloco_edit_apto)
+                if erros:
+                    mostrar_erros_validacao(erros)
                 else:
-                    finalizar_operacao("Apartamento atualizado com sucesso!")
+                    try:
+                        repo.atualizar_apartamento(
+                            num_apto_atual, cod_bloco_apto_atual,
+                            int(andar_edit), int(vagas_edit), int(quartos_edit), int(banheiros_edit),
+                        )
+                    except psycopg2.Error as erro:
+                        tratar_erro_banco(erro)
+                    else:
+                        finalizar_operacao("Apartamento atualizado com sucesso!")
 
             st.divider()
             confirmar_del_apto = st.checkbox(
-                f"Confirmo que desejo excluir o Apartamento {num_apto_atual} ({apto_atual[2]})",
+                f"Confirmo que desejo excluir o Apartamento {num_apto_atual} ({nome_bloco_edit_apto})",
                 key=f"chk_del_apto_{num_apto_atual}_{cod_bloco_apto_atual}",
             )
             if st.button(
@@ -420,7 +513,6 @@ with aba_apartamentos:
                     tratar_erro_banco(erro)
                 else:
                     finalizar_operacao("Apartamento excluído com sucesso!")
-
 
 # aba 4 areas comuns
 with aba_areas:
@@ -462,13 +554,17 @@ with aba_areas:
                 btn_salvar_area = st.form_submit_button("Salvar Área Comum", type="primary")
 
             if btn_salvar_area:
+                cnpj_area = mapa_condominios[cond_area_sel]
                 erros = val.erros_texto(nome_area_input, "o nome da área comum", maximo=100)
+                if not erros and repo.existe_area_com_mesmo_nome(cnpj_area, nome_area_input):
+                    erros.append(f"Já existe uma área comum chamada '{nome_area_input.strip()}' neste condomínio.")
+
                 if erros:
                     mostrar_erros_validacao(erros)
                 else:
                     try:
                         repo.inserir_area_comum(
-                            mapa_condominios[cond_area_sel],
+                            cnpj_area,
                             nome_area_input.strip(),
                             int(capacidade_input),
                             float(taxa_input),
@@ -480,7 +576,7 @@ with aba_areas:
                         st.session_state["cont_nova_area"] = contador_area + 1
                         finalizar_operacao("Área comum cadastrada com sucesso!")
 
-    # edita ou esclui area comum
+    # edita ou exclui uma area comum
     if lista_areas_comuns and mapa_condominios:
         with st.expander("Editar ou excluir área comum"):
             opcoes_areas = {f"[{ac[0]}] {ac[3]} — {ac[2]}": ac for ac in lista_areas_comuns}
@@ -504,14 +600,18 @@ with aba_areas:
                 btn_atualizar_area = st.form_submit_button("Salvar Alterações", type="primary")
 
             if btn_atualizar_area:
+                cnpj_area_edit = mapa_condominios[cond_area_edit]
                 erros = val.erros_texto(nome_area_edit, "o nome da área comum", maximo=100)
+                if not erros and repo.existe_area_com_mesmo_nome(cnpj_area_edit, nome_area_edit, ignorar_cod_area=cod_area_atual):
+                    erros.append(f"Já existe outra área comum chamada '{nome_area_edit.strip()}' neste condomínio.")
+
                 if erros:
                     mostrar_erros_validacao(erros)
                 else:
                     try:
                         repo.atualizar_area_comum(
                             cod_area_atual,
-                            mapa_condominios[cond_area_edit],
+                            cnpj_area_edit,
                             nome_area_edit.strip(),
                             int(capacidade_edit),
                             float(taxa_edit),
