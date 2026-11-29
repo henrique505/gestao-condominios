@@ -77,8 +77,10 @@ CREATE TABLE Reserva (
     CPF CHAR(11),
     Cod_area_comum INT,
     Data_hora TIMESTAMP,
+    Data_hora_fim TIMESTAMP NOT NULL,
     Data_pedido DATE NOT NULL,
-    PRIMARY KEY (CPF, Cod_area_comum, Data_hora)
+    PRIMARY KEY (CPF, Cod_area_comum, Data_hora),
+    CONSTRAINT ck_reserva_intervalo CHECK (Data_hora_fim > Data_hora)
 );
 
 CREATE TABLE Funcionario (
@@ -101,17 +103,18 @@ CREATE TABLE Tem (
 );
 
 CREATE TABLE Visitante (
-    RG VARCHAR(20) PRIMARY KEY,
-    Nome_completo VARCHAR(100) NOT NULL
+    CPF CHAR(11) PRIMARY KEY,
+    Nome_completo VARCHAR(100) NOT NULL,
+    CONSTRAINT ck_visitante_cpf CHECK (CPF ~ '^[0-9]{11}$')
 );
 
 CREATE TABLE Visita (
     Num_apartamento INT,
     idBloco INT,
-    RG VARCHAR(20),
+    CPF CHAR(11),
     Data_hora_entrada TIMESTAMP,
     Data_hora_saida TIMESTAMP,
-    PRIMARY KEY (Num_apartamento, idBloco, RG, Data_hora_entrada)
+    PRIMARY KEY (Num_apartamento, idBloco, CPF, Data_hora_entrada)
 );
 
 ALTER TABLE Bloco ADD CONSTRAINT fk_bloco_condominio FOREIGN KEY (idCondominio) REFERENCES Condominio (CNPJ);
@@ -126,4 +129,4 @@ ALTER TABLE Funcionario ADD CONSTRAINT fk_func_condominio FOREIGN KEY (idCondomi
 ALTER TABLE Tem ADD CONSTRAINT fk_tem_func FOREIGN KEY (Matricula) REFERENCES Funcionario (Matricula);
 ALTER TABLE Tem ADD CONSTRAINT fk_tem_cargo FOREIGN KEY (Num_identificador) REFERENCES Cargo (Num_identificador);
 ALTER TABLE Visita ADD CONSTRAINT fk_visita_apto FOREIGN KEY (Num_apartamento, idBloco) REFERENCES Apartamento (Num_apartamento, idBloco);
-ALTER TABLE Visita ADD CONSTRAINT fk_visita_visitante FOREIGN KEY (RG) REFERENCES Visitante (RG);
+ALTER TABLE Visita ADD CONSTRAINT fk_visita_visitante FOREIGN KEY (CPF) REFERENCES Visitante (CPF);
