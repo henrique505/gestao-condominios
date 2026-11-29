@@ -21,7 +21,7 @@ def _executar_consulta(comando_sql, parametros=None):
 
 
 def _executar_alteracao(comando_sql, parametros=None):
-    # executa INSERT, UPDATE ou DELETE se ocorrer qualquer erro, o 'with conexao:' desfaz (rollback) automaticamente.
+    # executa INSERT, UPDATE ou DELETE se ocorrer qualquer erro, o 'with conexao:' desfaz (rollback) automaticamente
     conexao = get_connection()
     try:
         with conexao:
@@ -33,7 +33,7 @@ def _executar_alteracao(comando_sql, parametros=None):
 
 # crud condominio
 def listar_condominios():
-    # retorna todos os condomínios cadastrados ordenados pelo nome.
+    # retorna todos os condomínios cadastrados ordenados pelo nome
 
     sql = """
         SELECT cnpj, nome, data_de_inauguracao, cidade, bairro, estado
@@ -44,7 +44,7 @@ def listar_condominios():
 
 
 def inserir_condominio(cnpj, nome, data_inauguracao, cidade, bairro, estado):
-    # insere um novo condomínio no banco de dados.
+    # insere um novo condomínio no banco de dados
     sql = """
         INSERT INTO condominio (cnpj, nome, data_de_inauguracao, cidade, bairro, estado)
         VALUES (%s, %s, %s, %s, %s, %s)
@@ -53,7 +53,7 @@ def inserir_condominio(cnpj, nome, data_inauguracao, cidade, bairro, estado):
 
 
 def atualizar_condominio(cnpj, nome, data_inauguracao, cidade, bairro, estado):
-    # atualiza os dados cadastrais de um condomínio existente.
+    # atualiza os dados cadastrais de um condomínio existente
     sql = """
         UPDATE condominio
         SET nome = %s,
@@ -67,8 +67,8 @@ def atualizar_condominio(cnpj, nome, data_inauguracao, cidade, bairro, estado):
 
 
 def excluir_condominio(cnpj):
-    # remove um condomínio pelo CNPJ.
-    # falhará com ForeignKeyViolation se ainda existirem blocos, áreas comuns ou funcionários vinculados a ele.
+    # remove um condomínio pelo CNPJ
+    # falhará com ForeignKeyViolation se ainda existirem blocos, áreas comuns ou funcionários vinculados a ele
 
     sql = "DELETE FROM condominio WHERE cnpj = %s"
     _executar_alteracao(sql, (cnpj,))
@@ -76,7 +76,7 @@ def excluir_condominio(cnpj):
 
 # crud do bloco
 def listar_blocos():
-    # retorna todos os blocos junto com o nome do condomínio ao qual pertencem.
+    # retorna todos os blocos junto com o nome do condomínio ao qual pertencem
 
     sql = """
         SELECT b.cod_bloco,
@@ -91,9 +91,40 @@ def listar_blocos():
     """
     return _executar_consulta(sql)
 
+def existe_bloco_com_mesmo_nome(cnpj_condominio, nome_bloco, ignorar_cod_bloco=None):
+    # verifica se já existe um bloco com o mesmo nome (ignorando maiúsculas/minúsculas) dentro do mesmo condomínio, evitando duplicidade lógica
+
+    if ignorar_cod_bloco is not None:
+        sql = """
+            SELECT 1 FROM bloco
+            WHERE idcondominio = %s
+              AND LOWER(TRIM(nome)) = LOWER(TRIM(%s))
+              AND cod_bloco <> %s
+        """
+        resultado = _executar_consulta(sql, (cnpj_condominio, nome_bloco, ignorar_cod_bloco))
+    else:
+        sql = """
+            SELECT 1 FROM bloco
+            WHERE idcondominio = %s
+              AND LOWER(TRIM(nome)) = LOWER(TRIM(%s))
+        """
+        resultado = _executar_consulta(sql, (cnpj_condominio, nome_bloco))
+    return len(resultado) > 0
+
+
+def obter_maior_andar_ocupado_no_bloco(cod_bloco):
+    # retorna o maior andar entre os apartamentos já cadastrados naquele bloco. Usado para impedir que alguém reduza 'qtd_andares' do bloco abaixo de um andar que já possui apartamentos cadastrados
+
+    sql = """
+        SELECT COALESCE(MAX(andar_apartamento), 0)
+        FROM apartamento
+        WHERE idbloco = %s
+    """
+    resultado = _executar_consulta(sql, (cod_bloco,))
+    return resultado[0][0] if resultado else 0
 
 def inserir_bloco(cnpj_condominio, nome_bloco, qtd_andares, ano_construcao):
-    # insere um novo bloco.
+    # insere um novo bloco
     sql = """
         INSERT INTO bloco (idcondominio, nome, qtd_andares, ano_construcao)
         VALUES (%s, %s, %s, %s)
@@ -102,7 +133,7 @@ def inserir_bloco(cnpj_condominio, nome_bloco, qtd_andares, ano_construcao):
 
 
 def atualizar_bloco(cod_bloco, cnpj_condominio, nome_bloco, qtd_andares, ano_construcao):
-    # atualiza os dados de um bloco específico identificado por cod_bloco.
+    # atualiza os dados de um bloco específico identificado por cod_bloco
     sql = """
         UPDATE bloco
         SET idcondominio = %s,
@@ -115,7 +146,7 @@ def atualizar_bloco(cod_bloco, cnpj_condominio, nome_bloco, qtd_andares, ano_con
 
 
 def excluir_bloco(cod_bloco):
-    # exclui um bloco pelo código. Bloqueado pelo banco se houver apartamentos nele.
+    # exclui um bloco pelo código. Bloqueado pelo banco se houver apartamentos nele
     sql = "DELETE FROM bloco WHERE cod_bloco = %s"
     _executar_alteracao(sql, (cod_bloco,))
 
@@ -145,7 +176,7 @@ def listar_apartamentos():
 
 
 def inserir_apartamento(num_apartamento, cod_bloco, andar, qtd_vagas, qtd_quartos, qtd_banheiros):
-    # cadastra um apartamento dentro de um bloco específico.
+    # cadastra um apartamento dentro de um bloco específico
     sql = """
         INSERT INTO apartamento (
             num_apartamento, idbloco, andar_apartamento,
@@ -173,7 +204,7 @@ def atualizar_apartamento(num_apartamento, cod_bloco, andar, qtd_vagas, qtd_quar
 
 
 def excluir_apartamento(num_apartamento, cod_bloco):
-    # exclui um apartamento usando a chave composta (número + código do bloco).
+    # exclui um apartamento usando a chave composta (número + código do bloco)
     sql = "DELETE FROM apartamento WHERE num_apartamento = %s AND idbloco = %s"
     _executar_alteracao(sql, (num_apartamento, cod_bloco))
 
@@ -198,6 +229,24 @@ def listar_areas_comuns():
     """
     return _executar_consulta(sql)
 
+def existe_area_com_mesmo_nome(cnpj_condominio, nome_area, ignorar_cod_area=None):
+    # verifica se já existe uma área comum com o mesmo nome no mesmo condomínio
+    if ignorar_cod_area is not None:
+        sql = """
+            SELECT 1 FROM area_comum
+            WHERE idcondominio = %s
+              AND LOWER(TRIM(nome)) = LOWER(TRIM(%s))
+              AND cod_area_comum <> %s
+        """
+        resultado = _executar_consulta(sql, (cnpj_condominio, nome_area, ignorar_cod_area))
+    else:
+        sql = """
+            SELECT 1 FROM area_comum
+            WHERE idcondominio = %s
+              AND LOWER(TRIM(nome)) = LOWER(TRIM(%s))
+        """
+        resultado = _executar_consulta(sql, (cnpj_condominio, nome_area))
+    return len(resultado) > 0
 
 def inserir_area_comum(cnpj_condominio, nome_area, capacidade, valor_taxa, ocupado=False):
     sql = """
@@ -208,7 +257,7 @@ def inserir_area_comum(cnpj_condominio, nome_area, capacidade, valor_taxa, ocupa
 
 
 def atualizar_area_comum(cod_area_comum, cnpj_condominio, nome_area, capacidade, valor_taxa, ocupado):
-    # atualiza os dados de uma área comum existente.
+    # atualiza os dados de uma área comum existente
     sql = """
         UPDATE area_comum
         SET idcondominio = %s,
@@ -224,6 +273,6 @@ def atualizar_area_comum(cod_area_comum, cnpj_condominio, nome_area, capacidade,
 
 
 def excluir_area_comum(cod_area_comum):
-    # exclui uma área comum. Bloqueado pelo banco se houver reservas vinculadas.
+    # exclui uma área comum. Bloqueado pelo banco se houver reservas vinculadas
     sql = "DELETE FROM area_comum WHERE cod_area_comum = %s"
     _executar_alteracao(sql, (cod_area_comum,))
