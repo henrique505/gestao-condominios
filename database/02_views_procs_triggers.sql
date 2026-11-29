@@ -1,4 +1,77 @@
+-- OBJETOS AVANÇADOS DO BANCO DE DADOS: VIEWS, TRIGGER E PROCEDURE
+-- executado automaticamente pelo script setup_banco.py logo após 01_create_sql.sql
+
+
 SET search_path TO administracao_condominios;
+
+
+-- 1. TRIGGER: atualiza automaticamente o status 'Ocupado' da area_comum
+-- sempre que uma reserva for inserida ou removida na tabela reserva, esta função
+-- verifica se existe alguma reserva ativa para aquela área e atualiza o campo
+
+CREATE OR REPLACE FUNCTION atualizar_status_area_comum()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF (TG_OP = 'INSERT') THEN
+        -- marca a área comum como ocupada assim que uma nova reserva é gravada 
+        UPDATE administracao_condominios.area_comum
+        SET ocupado = TRUE
+        WHERE cod_area_comum = NEW.cod_area_comum;
+        RETURN NEW;
+
+    ELSIF (TG_OP = 'DELETE') THEN
+        -- ao excluir uma reserva, só mantém ocupado = TRUE se ainda houver outra reserva
+        UPDATE administracao_condominios.area_comum
+        SET ocupado = EXISTS (
+            SELECT 1
+            FROM administracao_condominios.reserva
+            WHERE cod_area_comum = OLD.cod_area_comum
+        )
+        WHERE cod_area_comum = OLD.cod_area_comum;
+        RETURN OLD;
+    END IF;
+
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS atualiza_ocupacao_area ON reserva;
+
+CREATE TRIGGER atualiza_ocupacao_area
+AFTER INSERT OR DELETE ON reserva
+FOR EACH ROW
+EXECUTE FUNCTION atualizar_status_area_comum();
+
+
+
+-- 2. PROCEDURE: registra a saída de um visitante no condomínio
+-- recebe a chave primária composta da tabela Visita (apartamento, bloco, CPF e
+-- data/hora de entrada) e preenche a data/hora de saída com o relógio do servidor
+
+
+CREATE OR REPLACE PROCEDURE registrar_saida_visita(
+    p_num_apartamento INT,
+    p_id_bloco INT,
+    p_cpf CHAR(11),
+    p_data_hora_entrada TIMESTAMP
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE administracao_condominios.visita
+    SET data_hora_saida = DATE_TRUNC('second', NOW()::TIMESTAMP)
+    WHERE num_apartamento = p_num_apartamento
+      AND idbloco = p_id_bloco
+      AND cpf = p_cpf
+      AND data_hora_entrada = p_data_hora_entrada;
+
+    -- garante que a procedure avise caso nenhuma visita correspondente seja encontrada
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Registro de visita não encontrado para registrar a saída.';
+    END IF;
+END;
+$$;
+
 
 --parte 4 (rh e relatorios): views
 
