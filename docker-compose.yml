@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: admin
+      PGOPTIONS: "-c search_path=administracao_condominios"
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/01_create_tables.sql:/docker-entrypoint-initdb.d/01_create_tables.sql:ro,z
+      - ./database/02_views_procs_triggers.sql:/docker-entrypoint-initdb.d/02_views_procs_triggers.sql:ro,z
+      - ./database/03_populate_data.sql:/docker-entrypoint-initdb.d/03_populate_data.sql:ro,z
+
+  app:
+    build: .
+    ports:
+      - "8501:8501"
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: admin
+    depends_on:
+      - db
+
+volumes:
+  pgdata:

@@ -1,0 +1,9 @@
+.git
+.venv
+.idea
+.vscode
+__pycache__
+*.pyc
+.env
+database
+docker-compose.yml
