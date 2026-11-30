@@ -11,7 +11,7 @@ CREATE SCHEMA IF NOT EXISTS administracao_condominios;
 SET search_path TO administracao_condominios;
 
 CREATE TABLE Condominio (
-    CNPJ VARCHAR(18) PRIMARY KEY,
+    CNPJ CHAR(18) PRIMARY KEY,
     Nome VARCHAR(100) NOT NULL,
     Data_de_inauguracao DATE,
     Cidade VARCHAR(100) NOT NULL,
