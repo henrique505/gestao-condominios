@@ -1,7 +1,7 @@
 """camada de persistencia de RH: funcionarios, cargos e a ligacao tem
 
 tem e a tabela que liga funcionario a cargo, chave (matricula, num_identificador)
-os relatorios vem das views do banco (02_views_procs_triggers.sql)
+os relatorios vem das views (02_views_procs_triggers.sql)
 """
 from database.connection import get_connection
 
@@ -113,7 +113,7 @@ def listar_funcionarios():
 
 
 def inserir_funcionario(cnpj, nome, data_contratacao, num_cargo=None):
-    """cria o funcionario (matricula = maior + 1) e, se veio cargo, a ligacao tem
+    """cria o funcionario (matricula = maior++) e, se veio cargo, a ligacao tem
     tudo na mesma transacao, devolve a matricula criada
     """
     con = get_connection()
@@ -147,7 +147,7 @@ def atualizar_funcionario(matricula, cnpj, nome, data_contratacao):
 
 
 def excluir_funcionario(matricula):
-    """apaga primeiro as ligacoes tem e depois o funcionario, na mesma transacao"""
+    """apaga primeiro as ligacoes tem e depois o funcionario """
     _executar(
         ("DELETE FROM tem WHERE matricula = %s", (matricula,)),
         ("DELETE FROM funcionario WHERE matricula = %s", (matricula,)),
@@ -167,7 +167,7 @@ def listar_tem():
 
 
 def inserir_tem(matricula, num_identificador):
-    """falha com UniqueViolation se o funcionario ja tem esse cargo"""
+    """falha se o funcionario ja tem esse cargo"""
     _executar((
         "INSERT INTO tem (matricula, num_identificador) VALUES (%s, %s)",
         (matricula, num_identificador),
@@ -190,7 +190,7 @@ def excluir_tem(matricula, num_identificador):
     ))
 
 
-# views (relatorios)
+# views e relatoriq
 def relatorio_funcionarios():
     """view vw_relatorio_funcionarios
     colunas: matricula, funcionario, condominio, data_contratacao, cargo, salario_base
