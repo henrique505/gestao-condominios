@@ -44,8 +44,7 @@ def tem_comando(sql):
 
 def main():
     scripts = sorted(RAIZ.glob("database/[0-9][0-9]_*.sql"))
-    if "--basico" in sys.argv:
-        scripts.append(RAIZ / "database" / "dados_basicos.sql")
+    
 
     try:
         con = conectar()
